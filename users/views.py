@@ -1,9 +1,10 @@
 from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework import generics
 from rest_framework.filters import OrderingFilter
-from rest_framework.permissions import AllowAny
+from rest_framework.permissions import AllowAny, IsAuthenticated
 
 from users.models import Payment, User
+from users.permissions import IsSelf
 from users.serializers import PaymentSerializer, UserSerializer, UserRegisterSerializer
 
 
@@ -16,14 +17,9 @@ class PaymentListAPIView(generics.ListAPIView):
 
 
 class UserCreateAPIView(generics.CreateAPIView):
-    serializer_class = UserRegisterSerializer
     queryset = User.objects.all()
+    serializer_class = UserRegisterSerializer
     permission_classes = (AllowAny,)
-
-    def perform_create(self, serializer):
-        user = serializer.save(is_active=True)
-        user.set_password(user.password)
-        user.save()
 
 
 class UserListAPIView(generics.ListAPIView):
@@ -39,14 +35,10 @@ class UserRetrieveAPIView(generics.RetrieveAPIView):
 class UserUpdateAPIView(generics.UpdateAPIView):
     serializer_class = UserSerializer
     queryset = User.objects.all()
-
-    def perform_update(self, serializer):
-        user = serializer.save()
-        if 'password' in serializer.validated_data:
-            user.set_password(serializer.validated_data['password'])
-            user.save()
+    permission_classes = (IsAuthenticated, IsSelf)
 
 
 class UserDestroyAPIView(generics.DestroyAPIView):
     serializer_class = UserSerializer
     queryset = User.objects.all()
+    permission_classes = (IsAuthenticated, IsSelf)
