@@ -1,44 +1,52 @@
 # DRF Course Hub
 
-REST API для образовательного хаба: курсы, уроки (с видео и превью) и пользователи с авторизацией по email.
-Курсы реализованы через `ModelViewSet`, уроки — через `Generic`-классы DRF. Кастомная модель `User` (`USERNAME_FIELD = 'email'`).
+REST API образовательного хаба: курсы, уроки, подписки и платежи. Авторизация — JWT (SimpleJWT), кастомная модель `User` с входом по email. Права разграничены ролями: владелец объекта и модератор (группа `moderators`).
 
 ## Стек
 
 - Python 3.x, Django 6.1, Django REST Framework
-- SQLite (`db.sqlite3`), Pillow (для `ImageField`)
+- djangorestframework-simplejwt, django-filter
+- SQLite (`db.sqlite3`), Pillow (`ImageField`)
 
 ## Структура
 
 ```
-config/        # настройки проекта, корневые URL
-materials/     # курсы и уроки: модели, сериализаторы, views, urls
-users/         # кастомная модель пользователя (email, phone, city, avatar)
+config/      # настройки проекта, корневые URL
+materials/   # курсы, уроки, подписки: модели, сериализаторы, views, urls
+users/       # User, Payment, JWT-эндпоинты, permissions, management-команды
 ```
 
 ## Маршруты API
 
 | Метод | Путь | Описание |
 |---|---|---|
-| GET | `/materials/courses/` | Список курсов |
-| POST | `/materials/courses/` | Создание курса |
-| GET | `/materials/courses/{id}/` | Курс |
-| PUT/PATCH | `/materials/courses/{id}/` | Изменение курса |
-| DELETE | `/materials/courses/{id}/` | Удаление курса |
+| POST | `/users/register/` | Регистрация (без токена) |
+| POST | `/users/login/` | Получение пары JWT |
+| POST | `/users/token/refresh/` | Обновление access-токена |
+| GET | `/users/payments/` | Платежи: фильтры `paid_course`, `paid_lesson`, `payment_method`, `ordering=payment_date` |
+| GET | `/users/` | Список пользователей |
+| GET | `/users/{id}/` | Пользователь |
+| PUT/PATCH | `/users/{id}/update/` | Изменение (только свой профиль) |
+| DELETE | `/users/{id}/delete/` | Удаление (только свой профиль) |
+| GET/POST | `/materials/courses/` | Список / создание курса (пагинация 5) |
+| GET/PUT/PATCH/DELETE | `/materials/courses/{id}/` | CRUD курса |
 | GET | `/materials/lessons/` | Список уроков |
 | POST | `/materials/lessons/create/` | Создание урока |
 | GET | `/materials/lessons/{id}/` | Урок |
 | PUT/PATCH | `/materials/lessons/{id}/update/` | Изменение урока |
 | DELETE | `/materials/lessons/{id}/delete/` | Удаление урока |
-| — | `/admin/` | Админка Django |
-| — | `/media/` | Загруженные файлы (DEBUG) |
+| POST | `/materials/subscriptions/` | Переключить подписку на курс (`course_id`) |
+
+Все эндпоинты, кроме регистрации и токенов, требуют заголовок `Authorization: Bearer <access>`.
 
 ## Установка и запуск
 
 ```bash
 python -m venv .venv && source .venv/bin/activate
-pip install django djangorestframework pillow
+pip install -r requirements.txt
 python manage.py migrate
+python manage.py loaddata users/fixtures/groups.json
+python manage.py fill_payments   # тестовые пользователи и платежи
 python manage.py createsuperuser
 python manage.py runserver
 ```
@@ -46,19 +54,20 @@ python manage.py runserver
 ## Примеры запросов
 
 ```bash
+# Токен
+curl -X POST http://127.0.0.1:8000/users/login/ \
+  -H "Content-Type: application/json" \
+  -d '{"email": "user@example.com", "password": "secret123"}'
+
 # Список курсов
-curl http://127.0.0.1:8000/materials/courses/
+curl -H "Authorization: Bearer <access>" http://127.0.0.1:8000/materials/courses/
 
-# Создание курса
-curl -X POST http://127.0.0.1:8000/materials/courses/ \
-  -H "Content-Type: application/json" \
-  -d '{"title": "Django REST", "description": "Основы DRF"}'
+# Подписка на курс (повторный вызов — отписка)
+curl -X POST http://127.0.0.1:8000/materials/subscriptions/ \
+  -H "Authorization: Bearer <access>" -H "Content-Type: application/json" \
+  -d '{"course_id": 1}'
 
-# Создание урока
-curl -X POST http://127.0.0.1:8000/materials/lessons/create/ \
-  -H "Content-Type: application/json" \
-  -d '{"course": 1, "title": "Первый урок", "video_url": "https://example.com/v/1"}'
-
-# Удаление урока
-curl -X DELETE http://127.0.0.1:8000/materials/lessons/1/delete/
+# Платежи с фильтрацией и сортировкой
+curl -H "Authorization: Bearer <access>" \
+  "http://127.0.0.1:8000/users/payments/?payment_method=cash&ordering=-payment_date"
 ```

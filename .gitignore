@@ -20,3 +20,12 @@ __pycache__/
 htmlcov/
 .mypy_cache/
 .ruff_cache/
+
+# Файлы баз данных SQLite
+*.sqlite
+*.sqlite3
+*.db
+
+# Временные файлы журнала SQLite (создаются при работе с БД)
+*.db-shm
+*.db-wal
