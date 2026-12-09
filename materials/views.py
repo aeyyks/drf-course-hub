@@ -8,6 +8,7 @@ from rest_framework.views import APIView
 from materials.models import Course, Lesson, Subscription
 from materials.paginators import MaterialsPaginator
 from materials.serializers import CourseSerializer, LessonSerializer
+from materials.tasks import send_course_update_email
 from users.permissions import IsModer, IsOwner
 
 
@@ -36,6 +37,10 @@ class CourseViewSet(viewsets.ModelViewSet):
         elif self.action == 'list':
             self.permission_classes = (IsAuthenticated,)
         return super().get_permissions()
+
+    def perform_update(self, serializer):
+        course = serializer.save()
+        send_course_update_email.delay(course.id)
 
 
 class LessonCreateAPIView(generics.CreateAPIView):
