@@ -1,5 +1,6 @@
 from django.shortcuts import get_object_or_404
-from rest_framework import generics, status, viewsets
+from drf_spectacular.utils import OpenApiResponse, extend_schema, inline_serializer
+from rest_framework import generics, serializers, status, viewsets
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -15,6 +16,8 @@ class CourseViewSet(viewsets.ModelViewSet):
     pagination_class = MaterialsPaginator
 
     def get_queryset(self):
+        if getattr(self, 'swagger_fake_view', False):
+            return Course.objects.none()
         user = self.request.user
         if user.groups.filter(name='moderators').exists():
             return Course.objects.all()
@@ -49,6 +52,8 @@ class LessonListAPIView(generics.ListAPIView):
     pagination_class = MaterialsPaginator
 
     def get_queryset(self):
+        if getattr(self, 'swagger_fake_view', False):
+            return Lesson.objects.none()
         user = self.request.user
         if user.groups.filter(name='moderators').exists():
             return Lesson.objects.all()
@@ -76,6 +81,27 @@ class LessonDestroyAPIView(generics.DestroyAPIView):
 class SubscriptionAPIView(APIView):
     permission_classes = (IsAuthenticated,)
 
+    @extend_schema(
+        summary='Управление подпиской на курс',
+        description='Добавляет подписку текущего пользователя на курс, если её нет, или удаляет, если она уже существует.',
+        request=inline_serializer(
+            name='SubscriptionRequest',
+            fields={
+                'course_id': serializers.IntegerField(help_text='ID курса для подписки/отписки'),
+            },
+        ),
+        responses={
+            200: inline_serializer(
+                name='SubscriptionResponse',
+                fields={
+                    'message': serializers.CharField(
+                        help_text='Результат операции: "подписка добавлена" или "подписка удалена"'
+                    ),
+                },
+            ),
+            404: OpenApiResponse(description='Курс с указанным ID не найден'),
+        },
+    )
     def post(self, request, *args, **kwargs):
         user = request.user
         course_id = request.data.get('course_id')

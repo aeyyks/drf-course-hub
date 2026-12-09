@@ -29,3 +29,5 @@ htmlcov/
 # Временные файлы журнала SQLite (создаются при работе с БД)
 *.db-shm
 *.db-wal
+
+schema.yml
