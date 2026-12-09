@@ -1,4 +1,7 @@
+from datetime import timedelta
+
 from django.shortcuts import get_object_or_404
+from django.utils import timezone
 from drf_spectacular.utils import OpenApiResponse, extend_schema, inline_serializer
 from rest_framework import generics, serializers, status, viewsets
 from rest_framework.permissions import IsAuthenticated
@@ -39,8 +42,10 @@ class CourseViewSet(viewsets.ModelViewSet):
         return super().get_permissions()
 
     def perform_update(self, serializer):
+        prev_updated_at = serializer.instance.updated_at
         course = serializer.save()
-        send_course_update_email.delay(course.id)
+        if prev_updated_at is None or timezone.now() - prev_updated_at >= timedelta(hours=4):
+            send_course_update_email.delay(course.id)
 
 
 class LessonCreateAPIView(generics.CreateAPIView):
