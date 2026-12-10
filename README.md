@@ -1,20 +1,21 @@
 # DRF Course Hub
 
-REST API образовательного хаба: курсы, уроки, подписки и платежи. Авторизация — JWT (SimpleJWT), кастомная модель `User` с входом по email. Права разграничены ролями: владелец объекта и модератор (группа `moderators`). Оплата — через Stripe Checkout, документация — drf-spectacular.
+REST API образовательного хаба: курсы, уроки, подписки и платежи. Авторизация — JWT (SimpleJWT), кастомная модель `User` с входом по email. Права разграничены ролями: владелец объекта и модератор (группа `moderators`). Оплата — через Stripe Checkout, документация — drf-spectacular, фоновые и периодические задачи — Celery + `django-celery-beat` (Redis).
 
 ## Стек
 
 - Python 3.x, Django 6.1, Django REST Framework
 - djangorestframework-simplejwt, django-filter, drf-spectacular (+ sidecar)
 - Stripe (Checkout Session), python-dotenv
+- Celery, Redis, django-celery-beat
 - SQLite (`db.sqlite3`), Pillow (`ImageField`)
 
 ## Структура
 
-```
-config/      # настройки проекта, корневые URL, схема OpenAPI
-materials/   # курсы, уроки, подписки: модели, сериализаторы, views, urls
-users/       # User, Payment, JWT, permissions, services (Stripe), management-команды
+```text
+config/      # настройки проекта, корневые URL, Celery, схема OpenAPI
+materials/   # курсы, уроки, подписки: модели, сериализаторы, views, urls, tasks
+users/       # User, Payment, JWT, permissions, services (Stripe), tasks, management-команды
 ```
 
 ## Маршруты API
@@ -31,7 +32,7 @@ users/       # User, Payment, JWT, permissions, services (Stripe), management-к
 | GET | `/users/payments/` | Платежи: фильтры `paid_course`, `paid_lesson`, `payment_method`, `ordering=payment_date` |
 | POST | `/users/payments/create/` | Создание платежа, возврат ссылки Stripe |
 | GET/POST | `/materials/courses/` | Список / создание курса (пагинация 5) |
-| GET/PUT/PATCH/DELETE | `/materials/courses/{id}/` | CRUD курса |
+| GET/PUT/PATCH/DELETE | `/materials/courses/{id}/` | CRUD курса (при обновлении ставится рассылка подписчикам) |
 | GET | `/materials/lessons/` | Список уроков |
 | POST | `/materials/lessons/create/` | Создание урока |
 | GET | `/materials/lessons/{id}/` | Урок |
@@ -42,14 +43,22 @@ users/       # User, Payment, JWT, permissions, services (Stripe), management-к
 | GET | `/api/docs/` | Swagger UI |
 | GET | `/api/redoc/` | ReDoc |
 
-Все эндпоинты, кроме регистрации и токенов, требуют заголовок `Authorization: Bearer <access>`.
+Все эндпоинты, кроме регистрации, токенов и схемы/документации, требуют заголовок `Authorization: Bearer <access>`.
+
+## Переменные окружения
+
+```env
+STRIPE_SECRET_KEY=sk_test_...
+CELERY_BROKER_URL=redis://127.0.0.1:6379/0
+CELERY_RESULT_BACKEND=redis://127.0.0.1:6379/0
+```
 
 ## Установка и запуск
 
 ```bash
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
-cp .env.example .env            # указать STRIPE_SECRET_KEY
+cp .env.example .env            # заполнить STRIPE_SECRET_KEY и URL Redis
 python manage.py migrate
 python manage.py loaddata users/fixtures/groups.json
 python manage.py fill_payments  # тестовые пользователи и платежи
@@ -57,24 +66,39 @@ python manage.py createsuperuser
 python manage.py runserver
 ```
 
+## Фоновые задачи (Celery)
+
+Нужен запущенный Redis. В отдельных терминалах:
+
+```bash
+# Воркер (на Windows добавьте -P solo)
+python -m celery -A config worker -l info
+
+# Планировщик периодических задач
+python -m celery -A config beat -l info
+```
+
+- `materials.tasks.send_course_update_email` — рассылка подписчикам при обновлении курса (в разработке используется `console.EmailBackend`).
+- `users.tasks.deactivate_inactive_users` — ежедневная проверка в `00:00` (`TIME_ZONE` = `CELERY_TIMEZONE` = `UTC`): ставит `is_active = False` не-суперпользователям с `last_login` старше 30 дней.
+
 ## Примеры запросов
 
 ```bash
 # Токен
-curl -X POST http://127.0.0.1:8000/users/login/ \
+curl -X POST http://127.0.0 \
   -H "Content-Type: application/json" \
   -d '{"email": "user@example.com", "password": "secret123"}'
 
 # Список курсов
-curl -H "Authorization: Bearer <access>" http://127.0.0.1:8000/materials/courses/
+curl -H "Authorization: Bearer <access>" http://127.0.0
 
 # Создание платежа (возвращает payment_url)
-curl -X POST http://127.0.0.1:8000/users/payments/create/ \
+curl -X POST http://127.0.0 \
   -H "Authorization: Bearer <access>" -H "Content-Type: application/json" \
   -d '{"paid_course": 1, "amount": "99.00", "payment_method": "transfer"}'
 
 # Подписка на курс (повторный вызов — отписка)
-curl -X POST http://127.0.0.1:8000/materials/subscriptions/ \
+curl -X POST http://127.0.0 \
   -H "Authorization: Bearer <access>" -H "Content-Type: application/json" \
   -d '{"course_id": 1}'
 ```
