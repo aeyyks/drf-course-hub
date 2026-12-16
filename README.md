@@ -102,3 +102,31 @@ curl -X POST http://127.0.0 \
   -H "Authorization: Bearer <access>" -H "Content-Type: application/json" \
   -d '{"course_id": 1}'
 ```
+
+## Запуск в Docker
+
+1. Скопируйте файл окружения и укажите адрес Redis как `redis://redis:6379/0`:
+   ```bash
+   cp .env.example .env
+   ```
+
+2. Соберите и запустите контейнеры в фоновом режиме:
+   ```bash
+   docker compose up -d --build
+   ```
+
+3. Загрузите фикстуры, тестовые данные и создайте суперпользователя:
+   ```bash
+   docker compose exec web python manage.py loaddata users/fixtures/groups.json
+   docker compose exec web python manage.py fill_payments
+   docker compose exec web python manage.py createsuperuser
+   ```
+
+4. После запуска API и документация доступны по адресам:
+   - Swagger UI: http://127.0.0.0:8000/api/docs/
+   - ReDoc: http://127.0.0.0:8000/api/redoc/
+
+5. Остановка контейнеров (с сохранением данных в volumes):
+   ```bash
+   docker compose down
+   ```
