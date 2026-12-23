@@ -93,7 +93,8 @@ class SubscriptionAPIView(APIView):
 
     @extend_schema(
         summary='Управление подпиской на курс',
-        description='Добавляет подписку текущего пользователя на курс, если её нет, или удаляет, если она уже существует.',
+        description='Добавляет подписку текущего пользователя на курс,'
+                    ' если её нет, или удаляет, если она уже существует.',
         request=inline_serializer(
             name='SubscriptionRequest',
             fields={
