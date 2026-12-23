@@ -8,7 +8,7 @@ REST API образовательного хаба: курсы, уроки, по
 
 ## Стек
 
-- **Backend:** Python 3.11+, Django 6.1, Django REST Framework
+- **Backend:** Python 3.12+, Django 6.1, Django REST Framework
 - **Аутентификация и API:** djangorestframework-simplejwt, django-filter, drf-spectacular (+ sidecar)
 - **Интеграции и утилиты:** Stripe (Checkout Session), python-dotenv, Pillow (`ImageField`)
 - **Очереди и планировщик:** Celery, Redis, django-celery-beat
