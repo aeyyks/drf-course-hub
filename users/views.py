@@ -62,7 +62,8 @@ class PaymentCreateAPIView(generics.CreateAPIView):
 
     @extend_schema(
         summary='Создание платежа и получение ссылки Stripe',
-        description='Создает продукт, цену и платежную сессию в Stripe, сохраняет платеж в БД и возвращает ссылку на оплату.',
+        description='Создает продукт, цену и платежную сессию в Stripe,'
+                    ' сохраняет платеж в БД и возвращает ссылку на оплату.',
         responses={
             201: PaymentSerializer,
             400: OpenApiResponse(description='Ошибка валидации данных или ошибка при обращении к API Stripe'),
