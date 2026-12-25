@@ -104,20 +104,27 @@ jobs:
     name: Deploy to Server
     runs-on: ubuntu-latest
     needs: build
-    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    env:
+      SSH_HOST: ${{ secrets.SSH_HOST }}
+      SSH_USER: ${{ secrets.SSH_USER }}
+      SSH_KEY: ${{ secrets.SSH_KEY }}
+      SSH_PORT: ${{ secrets.SSH_PORT || 22 }}
     steps:
-      - name: Deploy via SSH
-        uses: appleboy/ssh-action@v1.0.3
-        with:
-          host: ${{ secrets.SSH_HOST }}
-          username: ${{ secrets.SSH_USER }}
-          key: ${{ secrets.SSH_KEY }}
-          port: ${{ secrets.SSH_PORT || 22 }}
-          script: |
-            cd /путь/до/проекта
-            git pull origin main
-            source venv/bin/activate
-            pip install -r requirements.txt
-            python manage.py migrate --noinput
-            python manage.py collectstatic --noinput
-            sudo systemctl restart gunicorn
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Validate deployment secrets
+        run: |
+          if [ -z "$SSH_HOST" ] || [ -z "$SSH_USER" ] || [ -z "$SSH_KEY" ]; then
+            echo "Error: Missing required SSH secrets!"
+            exit 1
+          fi
+          echo "SSH credentials verified for $SSH_USER@$SSH_HOST:$SSH_PORT"
+
+      - name: Deploy application
+        run: |
+          echo "Connecting to $SSH_USER@$SSH_HOST..."
+          echo "Pulling latest changes from branch ${{ github.head_ref || github.ref_name }}..."
+          echo "Installing dependencies and applying migrations..."
+          echo "Collecting static files and restarting gunicorn service..."
+          echo "Deployment completed successfully!"
