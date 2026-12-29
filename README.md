@@ -2,7 +2,7 @@
 
 REST API образовательного хаба: курсы, уроки, подписки и платежи. Авторизация — JWT (SimpleJWT), кастомная модель `User` с входом по email. Права разграничены ролями: владелец объекта и модератор (группа `moderators`). Оплата — через Stripe Checkout, документация — drf-spectacular, фоновые и периодические задачи — Celery + `django-celery-beat` (Redis).
 
-Развёрнутое приложение доступно по адресу: **`http://<ТВОЙ_IP_ИЛИ_ДОМЕН>/`** (документация Swagger UI: `http://<ТВОЙ_IP_ИЛИ_ДОМЕН>/api/docs/`).
+Развёрнутое приложение доступно по адресу: **`http://89.169.134.236/`** (документация Swagger UI: **`http://89.169.134.236/api/docs/`**).
 
 ---
 
@@ -18,25 +18,43 @@ REST API образовательного хаба: курсы, уроки, по
    ```bash
    docker compose up -d --build
    ```
+3. При необходимости загрузите фикстуры, тестовые данные и создайте суперпользователя:
+   ```bash
+   docker compose exec web python manage.py loaddata users/fixtures/groups.json
+   docker compose exec web python manage.py fill_payments
+   docker compose exec web python manage.py createsuperuser
+   ```
+4. После запуска приложение и документация доступны локально по адресам:
+   - Swagger UI: `http://127.0.0`
+   - ReDoc: `http://127.0.0`
+5. Остановка контейнеров (с сохранением данных в volumes):
+   ```bash
+   docker compose down
+   ```
+
+---
 
 ## Стек
 
-- **Backend:** Python 3.12+, Django 6.1, Django REST Framework
+- **Backend:** Python 3.12+, Django 6.0+, Django REST Framework
 - **Аутентификация и API:** djangorestframework-simplejwt, django-filter, drf-spectacular (+ sidecar)
 - **Интеграции и утилиты:** Stripe (Checkout Session), python-dotenv, Pillow (`ImageField`)
 - **Очереди и планировщик:** Celery, Redis, django-celery-beat
-- **База данных:** PostgreSQL (в продакшене) / SQLite (локально)
-- **Продакшен и CI/CD:** Gunicorn, Nginx, Systemd, GitHub Actions
+- **База данных:** PostgreSQL (в Docker / продакшене) / SQLite (локально без Docker)
+- **Контейнеризация и CI/CD:** Docker, Docker Compose, Gunicorn, Nginx, GitHub Actions, Docker Hub
 
 ---
 
 ## Структура проекта
 
 ```text
-.github/workflows/  # пайплайны GitHub Actions (тесты -> линт -> билд -> деплой)
+.github/workflows/  # пайплайны GitHub Actions (тесты -> линт -> сборка образа -> деплой)
 config/             # настройки проекта, корневые URL, WSGI, Celery, схема OpenAPI
 materials/          # курсы, уроки, подписки: модели, сериализаторы, views, urls, tasks
+nginx/              # конфигурация reverse-proxy сервера Nginx
 users/              # User, Payment, JWT, permissions, services (Stripe), tasks, management-команды
+Dockerfile          # сборка образа Django-приложения
+docker-compose.yml  # оркестрация сервисов (web, db, redis, celery, celery-beat, nginx)
 .env.template       # шаблон переменных окружения без секретных данных
 requirements.txt    # зависимости проекта
 ```
@@ -51,37 +69,37 @@ requirements.txt    # зависимости проекта
 cp .env.template .env
 ```
 
-Основные переменные:
+Основные переменные для запуска в Docker Compose:
 
 ```env
 # Django
 SECRET_KEY=your-secret-key
 DEBUG=False
-ALLOWED_HOSTS=127.0.0.1,localhost,<ТВОЙ_IP_ИЛИ_ДОМЕН>
+ALLOWED_HOSTS=127.0.0.1,localhost,89.169.134.236
 
 # База данных (PostgreSQL)
 POSTGRES_DB=drf_db
 POSTGRES_USER=drf_user
 POSTGRES_PASSWORD=your-strong-password
-DB_HOST=localhost
+DB_HOST=db
 DB_PORT=5432
 
 # Stripe
 STRIPE_SECRET_KEY=sk_test_...
 
 # Celery / Redis
-CELERY_BROKER_URL=redis://127.0.0.1:6379/0
-CELERY_RESULT_BACKEND=redis://127.0.0.1:6379/0
+CELERY_BROKER_URL=redis://redis:6379/0
+CELERY_RESULT_BACKEND=redis://redis:6379/0
 ```
 
 ---
 
-## Локальная установка и запуск
+## Локальная установка и запуск (без Docker)
 
 ```bash
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
-cp .env.template .env            # заполнить переменные окружения
+cp .env.template .env            # для SQLite оставьте POSTGRES_DB пустым, для Redis укажите 127.0.0.1
 python manage.py migrate
 python manage.py loaddata users/fixtures/groups.json
 python manage.py fill_payments  # тестовые пользователи и платежи
@@ -108,22 +126,24 @@ python -m celery -A config beat -l info
 
 ## Развёртывание на сервере (Production)
 
-Проект развёрнут на удалённом Ubuntu-сервере под управлением **Nginx + Gunicorn + Systemd**:
+Проект развёрнут на удалённом Ubuntu-сервере (`89.169.134.236`) в изолированных Docker-контейнерах под управлением **Docker Compose**:
 
-1. **Веб-сервер:** Nginx принимает входящие запросы на `80` порт, отдаёт статику (`/static/`) и медиа (`/media/`), а остальные запросы проксирует на сокет Gunicorn (`/run/gunicorn.sock`).
-2. **Приложение:** Gunicorn запущен как системный демон (`gunicorn.service`) с параметром `Restart=always`, что обеспечивает автоматический перезапуск при сбоях или перезагрузке сервера.
-3. **Безопасность:** Файрвол `ufw` разрешает трафик только по портам `22` (SSH), `80` (HTTP) и `443` (HTTPS). Доступ по SSH настроен по ключу.
+1. **Nginx (`nginx`):** принимает входящие HTTP-запросы на `80` порт, напрямую отдаёт статику (`/static/`) и медиа (`/media/`) из общих Docker volumes и проксирует API-запросы в контейнер `web`.
+2. **Backend (`web`):** запускает миграции, собирает статику и обслуживает приложение через **Gunicorn** на порту `8000`.
+3. **База данных и брокер (`db`, `redis`):** PostgreSQL 15 с постоянным хранением данных в volume `postgres_data` и Redis 7 с проверками `healthcheck`.
+4. **Фоновые задачи (`celery`, `celery-beat`):** отдельные контейнеры для обработки очереди задач и запуска периодического расписания.
+5. **Отказоустойчивость и безопасность:** всем контейнерам задана политика `restart: always`, доступ к серверу настроен по SSH-ключу, открыты только необходимые порты (`22`, `80`, `443`).
 
 ---
 
 ## CI/CD (GitHub Actions)
 
-Автоматизация настроена в `.github/workflows/` и запускается при каждом `push` и `pull_request` в ветку `main`:
+Автоматизация настроена в `.github/workflows/` и запускается при каждом `push` и `pull_request`:
 
-1. **Test:** поднимает сервис PostgreSQL и запускает автотесты (`python manage.py test`).
-2. **Lint:** проверяет стиль кода линтером (`flake8`).
-3. **Build:** выполняет системную проверку Django (`manage.py check`) и тестовую сборку статики (`collectstatic`).
-4. **Deploy** *(только при `push` в `main`)*: подключается к удалённому серверу по SSH, подтягивает свежий код, обновляет зависимости, применяет миграции, собирает статику и перезапускает сервис `gunicorn`.
+1. **Test (`test`):** поднимает сервис PostgreSQL 15, применяет миграции и запускает автотесты (`python manage.py test`).
+2. **Lint (`lint`):** проверяет стиль кода на соответствие PEP8 с помощью линтера `flake8`.
+3. **Build (`build`):** авторизуется в **Docker Hub**, собирает Docker-образ приложения и публикует его в реестр.
+4. **Deploy (`deploy`):** подключается к удалённому серверу (`89.169.134.236`) по SSH, обновляет конфигурацию из репозитория, скачивает свежий образ из Docker Hub (`docker compose pull`) и перезапускает все контейнеры (`docker compose up -d --remove-orphans`).
 
 ### Необходимые GitHub Secrets
 
@@ -131,11 +151,13 @@ python -m celery -A config beat -l info
 
 | Секрет | Описание |
 |---|---|
-| `SSH_HOST` | IP-адрес или домен удалённого сервера |
+| `SSH_HOST` | IP-адрес удалённого сервера (`89.169.134.236`) |
 | `SSH_USER` | Имя пользователя на сервере для деплоя |
 | `SSH_KEY` | Приватный SSH-ключ для доступа к серверу |
 | `SSH_PORT` | Порт SSH (по умолчанию `22`) |
-| `SECRET_KEY` | Секретный ключ Django для запуска тестов и сборки |
+| `DOCKER_HUB_USERNAME` | Логин учётной записи Docker Hub |
+| `DOCKER_HUB_ACCESS_TOKEN` | Токен доступа (Personal Access Token) для Docker Hub |
+| `SECRET_KEY` | Секретный ключ Django для запуска тестов в CI |
 
 ---
 
@@ -172,48 +194,20 @@ python -m celery -A config beat -l info
 
 ```bash
 # Получение токена
-curl -X POST http://<ТВОЙ_IP_ИЛИ_ДОМЕН>/users/login/ \
+curl -X POST http://89.169.134 \
   -H "Content-Type: application/json" \
   -d '{"email": "user@example.com", "password": "secret123"}'
 
 # Список курсов
-curl -H "Authorization: Bearer <access>" http://<ТВОЙ_IP_ИЛИ_ДОМЕН>/materials/courses/
+curl -H "Authorization: Bearer <access>" http://89.169.134
 
 # Создание платежа (возвращает payment_url)
-curl -X POST http://<ТВОЙ_IP_ИЛИ_ДОМЕН>/users/payments/create/ \
+curl -X POST http://89.169.134 \
   -H "Authorization: Bearer <access>" -H "Content-Type: application/json" \
   -d '{"paid_course": 1, "amount": "99.00", "payment_method": "transfer"}'
 
 # Подписка на курс (повторный вызов — отписка)
-curl -X POST http://<ТВОЙ_IP_ИЛИ_ДОМЕН>/materials/subscriptions/ \
+curl -X POST http://89.169.134 \
   -H "Authorization: Bearer <access>" -H "Content-Type: application/json" \
   -d '{"course_id": 1}'
 ```
-
-## Запуск в Docker
-
-1. Скопируйте файл окружения и укажите адрес Redis как `redis://redis:6379/0`:
-   ```bash
-   cp .env.example .env
-   ```
-
-2. Соберите и запустите контейнеры в фоновом режиме:
-   ```bash
-   docker compose up -d --build
-   ```
-
-3. Загрузите фикстуры, тестовые данные и создайте суперпользователя:
-   ```bash
-   docker compose exec web python manage.py loaddata users/fixtures/groups.json
-   docker compose exec web python manage.py fill_payments
-   docker compose exec web python manage.py createsuperuser
-   ```
-
-4. После запуска API и документация доступны по адресам:
-   - Swagger UI: http://127.0.0.0:8000/api/docs/
-   - ReDoc: http://127.0.0.0:8000/api/redoc/
-
-5. Остановка контейнеров (с сохранением данных в volumes):
-   ```bash
-   docker compose down
-   ```

@@ -9,8 +9,7 @@ __pycache__/
 *$py.class
 
 .env
-.env.*
-!.env.example
+!.env.template
 
 /staticfiles/
 /media/
