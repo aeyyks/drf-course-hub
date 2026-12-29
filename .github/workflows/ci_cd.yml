@@ -108,7 +108,10 @@ jobs:
           key: ${{ secrets.SSH_KEY }}
           port: ${{ secrets.SSH_PORT || 22 }}
           script: |
-            docker pull ${{ secrets.DOCKER_HUB_USERNAME }}/drf-course-hub:latest
-            docker stop drf-app || true
-            docker rm drf-app || true
-            docker run -d --name drf-app --restart always --env-file /home/aeyyks/.env -p 80:8000 ${{ secrets.DOCKER_HUB_USERNAME }}/drf-course-hub:latest
+            cd /home/aeyyks/app
+            git fetch origin
+            git checkout ${{ github.head_ref || github.ref_name }}
+            git pull origin ${{ github.head_ref || github.ref_name }}
+            export DOCKER_HUB_USERNAME=${{ secrets.DOCKER_HUB_USERNAME }}
+            sudo -E docker compose pull
+            sudo -E docker compose up -d --remove-orphans

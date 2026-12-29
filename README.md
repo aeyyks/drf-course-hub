@@ -6,6 +6,19 @@ REST API образовательного хаба: курсы, уроки, по
 
 ---
 
+## Быстрый запуск через Docker Compose (одной командой)
+
+1. Клонируйте репозиторий и создайте файл `.env` на основе `.env.template`:
+   ```bash
+   git clone <ссылка_на_репозиторий>
+   cd drf-course-hub
+   cp .env.template .env
+   ```
+2. Запустите все сервисы (Django, PostgreSQL, Redis, Celery worker, Celery beat, Nginx) одной командой:
+   ```bash
+   docker compose up -d --build
+   ```
+
 ## Стек
 
 - **Backend:** Python 3.12+, Django 6.1, Django REST Framework
