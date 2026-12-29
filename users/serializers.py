@@ -10,7 +10,6 @@ class PaymentSerializer(serializers.ModelSerializer):
         read_only_fields = ('user', 'session_id', 'payment_url', 'payment_date')
 
 
-
 class UserSerializer(serializers.ModelSerializer):
     class Meta:
         model = User
